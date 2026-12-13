@@ -23,6 +23,23 @@ comparar previsto x realizado e controlar o orçamento por categoria.
 5. Em **Categorias**, preencha o `Orçamento Mensal` das categorias que quiser acompanhar
    (deixe `0` para desativar o alerta).
 
+## Regerar a planilha
+
+O arquivo `.xlsx` é gerado por script — não edite a planilha commitada à mão, porque a
+próxima geração desfaz a alteração. Para mudar categorias, colunas, limites ou qualquer
+outra coisa, edite `scripts/gerar_planilha.py` e rode:
+
+```bash
+./scripts/build.sh
+```
+
+O script gera a planilha, recalcula todas as fórmulas no LibreOffice (acusando qualquer
+erro) e marca o workbook para recalcular ao abrir. Precisa de `openpyxl` e do módulo
+LibreOffice Calc (`apt-get install -y --no-install-recommends libreoffice-calc`).
+
+O ano e o mês que o Dashboard abre selecionado, e as datas das linhas de exemplo, seguem
+a data da geração.
+
 ## Convenções
 
 - **Fundo amarelo / texto azul**: célula sua, para preencher.

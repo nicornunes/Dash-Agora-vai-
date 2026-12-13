@@ -5,32 +5,49 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Status
 
 This repository holds a single deliverable: `Controle-de-Contas.xlsx`, a personal
-bill-tracking spreadsheet in Portuguese (pt-BR). There is no application source code,
-build system, or test suite — the workbook itself is the product.
+bill-tracking spreadsheet in Portuguese (pt-BR), plus the scripts that generate it.
+There is no application code or test suite — the workbook itself is the product.
+
+**Never hand-edit the committed `.xlsx`.** It is build output: change
+`scripts/gerar_planilha.py` and rebuild, or the next build silently reverts the edit.
 
 ## Commands
 
-There is no build or test tooling. To inspect or verify the workbook:
-
 ```bash
-pip install openpyxl                     # only dependency needed to read/write it
-markitdown Controle-de-Contas.xlsx       # quick text dump of every sheet
+./scripts/build.sh    # generate -> recalculate in LibreOffice -> mark fullCalcOnLoad
 ```
 
-Formula recalculation requires the LibreOffice Calc module, which is **not** part of the
-base image (`libreoffice-core` alone cannot open any document — every load fails with
-"source file could not be loaded"). Install it first:
+`build.sh` is the whole pipeline and is idempotent. Its three stages, if you need them
+separately:
+
+1. `python3 scripts/gerar_planilha.py [saida.xlsx]` — writes the workbook. Formulas are
+   written as text with **no cached values**, so at this point `data_only=True`,
+   `pandas`, and most previewers read every formula cell as `None`.
+2. `python3 <xlsx-skill>/scripts/recalc.py Controle-de-Contas.xlsx 120` — LibreOffice
+   computes every formula and rewrites the file in place, reporting any formula errors.
+   `build.sh` locates `recalc.py` under `~/.claude/skills`.
+3. `python3 scripts/forcar_recalculo.py Controle-de-Contas.xlsx` — patches
+   `fullCalcOnLoad="1"` into `xl/workbook.xml` through the zip, preserving the cached
+   values that step 2 just wrote. Without it LibreOffice opens the file without
+   recalculating (its default for `.xlsx`) and the `TODAY()`-driven `Situação` column
+   stays frozen at build time.
+
+To inspect the result: `markitdown Controle-de-Contas.xlsx` for a text dump, or
+`load_workbook(..., data_only=True)` for the cached values.
+
+Step 2 needs the LibreOffice **Calc** module. Some base images ship `libreoffice-core`
+alone, which cannot open any document — every load fails with "source file could not be
+loaded" and the macro-driven recalc hangs instead of erroring. `build.sh` checks for
+`/usr/lib/libreoffice/share/registry/calc.xcd` and tells you to run:
 
 ```bash
 apt-get update && apt-get install -y --no-install-recommends libreoffice-calc
 ```
 
-Then recalculate with the `xlsx` skill's helper, which rewrites the file in place and
-reports formula errors:
-
-```bash
-python3 <xlsx-skill>/scripts/recalc.py Controle-de-Contas.xlsx
-```
+Note that LibreOffice rewrites cross-sheet references on save, and different builds
+normalize sheet-name quoting differently (`'Lançamentos'!$A$1` vs `Lançamentos!$A$1`).
+That churns a few hundred cells in the diff without changing anything; compare formulas
+with the quoting normalized before concluding a rebuild changed behaviour.
 
 ## Architecture
 
@@ -58,3 +75,13 @@ Six sheets, in this dependency order:
 Conventions used throughout: blue font = user-typed input, green font = cross-sheet link,
 black = formula, yellow fill = cell meant to be filled in. Everything is Arial. Amounts
 use the `R$ #,##0.00` format with zeros rendered as `-`.
+
+`gerar_planilha.py` defaults `ANO_REF`/`MES_REF` to today, so a rebuild moves the
+Dashboard's opening period and the six `EXEMPLO` rows to the current month. Rebuilding on
+a different date therefore produces a legitimately different file — that is not a
+regression.
+
+Only Excel-2007-era functions are used (`SUMIFS`, `COUNTIFS`, `INDEX`, `MATCH`, `LARGE`,
+`IFERROR`), because the LibreOffice used for verification cannot evaluate `XLOOKUP`,
+`FILTER`, `UNIQUE` and friends, and openpyxl writes no spill metadata for array
+functions.
